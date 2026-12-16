@@ -1,0 +1,117 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Offshore: models and enums only.
+// Keep the `generator` and `datasource` blocks that `npx prisma init` generated for you
+// and paste everything below them.
+
+enum BreakType {
+  BEACH
+  REEF
+  POINT
+  JETTY
+}
+
+enum BoardType {
+  SHORTBOARD
+  FISH
+  FUNBOARD
+  LONGBOARD
+  FOAMIE
+  OTHER
+}
+
+model User {
+  id           Int           @id @default(autoincrement())
+  email        String        @unique
+  passwordHash String
+  createdAt    DateTime      @default(now())
+
+  boards       Board[]
+  sessions     SurfSession[]
+  spotsCreated Spot[]
+}
+
+model Spot {
+  id             Int           @id @default(autoincrement())
+  name           String        @unique
+  latitude       Float
+  longitude      Float
+  breakType      BreakType     @default(BEACH)
+  // Compass degrees the spot likes swell from (optional, for later "should I go?" scoring)
+  idealSwellDir  Int?
+  // Null means a shared spot you seeded; set means a user added it
+  createdById    Int?
+  createdBy      User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime      @default(now())
+
+  sessions       SurfSession[]
+}
+
+model Board {
+  id           Int           @id @default(autoincrement())
+  userId       Int
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  type         BoardType
+  lengthInches Int?
+  volumeLiters Float?
+  createdAt    DateTime      @default(now())
+
+  sessions     SurfSession[]
+
+  @@index([userId])
+}
+
+// Named SurfSession so it isn't confused with login sessions later.
+model SurfSession {
+  id          Int                 @id @default(autoincrement())
+  userId      Int
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spotId      Int
+  spot        Spot                @relation(fields: [spotId], references: [id])
+  // Optional, and kept if the board is deleted later
+  boardId     Int?
+  board       Board?              @relation(fields: [boardId], references: [id], onDelete: SetNull)
+
+  startedAt   DateTime
+  durationMin Int
+  rating      Int                 // 1 to 5, enforced with Zod (Prisma has no CHECK constraint)
+  waveCount   Int?
+  notes       String?
+  createdAt   DateTime            @default(now())
+
+  conditions  ConditionsSnapshot?
+
+  @@index([userId, startedAt])
+  @@index([spotId])
+  @@index([boardId])
+}
+
+// One row per session, saved at log time. Fields are optional because
+// the forecast APIs can fail or be missing a value (tides especially).
+model ConditionsSnapshot {
+  id                Int         @id @default(autoincrement())
+  sessionId         Int         @unique
+  session           SurfSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  waveHeightM       Float?
+  swellPeriodS      Float?
+  swellDirectionDeg Int?
+  windSpeedKph      Float?
+  windDirectionDeg  Int?
+  tideHeightM       Float?
+
+  fetchedAt         DateTime    @default(now())
+}
